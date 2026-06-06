@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Gemini AI (最新版SDK中转)</title>
+  <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+  <style>
+    .chat-box { height: calc(100vh - 180px); }
+  </style>
+</head>
+<body class="bg-slate-50 font-sans text-slate-800">
+
+  <div class="max-w-4xl mx-auto p-4 h-screen flex flex-col">
+    <header class="bg-white shadow-xs rounded-xl p-4 mb-4 flex justify-between items-center border border-slate-100">
+      <div>
+        <h1 class="text-xl font-bold text-indigo-600 flex items-center gap-2">
+          <span>♊</span> Gemini Chat Proxy
+        </h1>
+        <p class="text-xs text-slate-400 mt-0.5">Powered by @google/genai SDK</p>
+      </div>
+      <span class="px-2.5 py-1 text-xs font-medium text-emerald-700 bg-emerald-50 rounded-full border border-emerald-200">
+        API Key 已隐藏在后端
+      </span>
+    </header>
+
+    <div id="chatHistory" class="chat-box overflow-y-auto bg-white rounded-xl shadow-xs p-4 mb-4 border border-slate-100 space-y-4">
+      <div class="flex gap-3">
+        <div class="w-8 h-8 rounded-full bg-indigo-100 text-indigo-600 flex items-center justify-center font-bold text-sm shrink-0">AI</div>
+        <div class="bg-slate-100 rounded-2xl px-4 py-2.5 max-w-[85%] text-sm leading-relaxed">
+          你好！我是使用官方最新 SDK 驱动的 Gemini 助理。请输入你的问题！
+        </div>
+      </div>
+    </div>
+
+    <form id="chatForm" class="flex gap-2">
+      <input type="text" id="userInput" placeholder="给 Gemini 发送消息..." autocomplete="off" class="flex-1 px-4 py-3 bg-white border border-slate-200 rounded-xl text-sm focus:outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 transition-all" required>
+      <button type="submit" id="sendBtn" class="bg-indigo-600 hover:bg-indigo-700 text-white font-medium px-5 py-3 rounded-xl text-sm transition-colors flex items-center gap-1 shrink-0 shadow-xs cursor-pointer">
+        <span>发送</span>
+      </button>
+    </form>
+  </div>
+
+  <script>
+    const chatHistory = document.getElementById('chatHistory');
+    const chatForm = document.getElementById('chatForm');
+    const userInput = document.getElementById('userInput');
+    const sendBtn = document.getElementById('sendBtn');
+
+    // 按照新版 SDK 要求的上下文格式存储
+    let contents = [];
+
+    function appendMessage(role, text) {
+      const messageDiv = document.createElement('div');
+      messageDiv.className = 'flex gap-3 ' + (role === 'user' ? 'justify-end' : '');
+
+      const avatar = role === 'user'
+        ? '<div class="w-8 h-8 rounded-full bg-indigo-600 text-white flex items-center justify-center font-bold text-sm shrink-0 order-2">我</div>'
+        : '<div class="w-8 h-8 rounded-full bg-indigo-100 text-indigo-600 flex items-center justify-center font-bold text-sm shrink-0">AI</div>';
+
+      const contentBg = role === 'user'
+        ? 'bg-indigo-600 text-white rounded-2xl px-4 py-2.5 max-w-[85%] text-sm leading-relaxed order-1'
+        : 'bg-slate-100 text-slate-800 rounded-2xl px-4 py-2.5 max-w-[85%] text-sm leading-relaxed';
+
+      messageDiv.innerHTML = `${avatar}<div class="${contentBg}">${text}</div>`;
+      chatHistory.appendChild(messageDiv);
+      chatHistory.scrollTop = chatHistory.scrollHeight;
+    }
+
+    chatForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const text = userInput.value.trim();
+      if (!text) return;
+
+      userInput.value = '';
+      userInput.disabled = true;
+      sendBtn.disabled = true;
+      sendBtn.innerText = '思考中...';
+
+      appendMessage('user', text);
+
+      // 新版 SDK 格式
+      contents.push({ role: 'user', parts: [{ text: text }] });
+
+      try {
+        // 新代码 (替换原有的 fetch及解析部分)
+        const response = await fetch('/api/chat', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ contents: contents })
+        });
+
+        // 1. 先不要急着解析 JSON，先作为纯文本读取
+        const rawText = await response.text();
+
+        let data;
+        try {
+          // 2. 尝试解析 JSON
+          data = JSON.parse(rawText);
+        } catch (e) {
+          // 3. 如果解析失败，把服务器真正返回的乱码或 HTML 打印出来
+          console.error("服务器返回了非 JSON 内容:", rawText);
+          throw new Error(`请求失败 (HTTP ${response.status})。服务器返回了异常内容，请按 F12 查看控制台。`);
+        }
+
+        // 4. 检查 HTTP 状态码
+        if (!response.ok) {
+          throw new Error(data.error || `HTTP 错误: ${response.status}`);
+        }
+
+        // 解析变得极其简单，直接拿 .text
+        const aiReply = data.text;
+
+        appendMessage('model', aiReply);
+        contents.push({ role: 'model', parts: [{ text: aiReply }] });
+
+      } catch (error) {
+        console.error(error);
+        appendMessage('system', `❌ 错误: ${error.message}`);
+      } finally {
+        userInput.disabled = false;
+        sendBtn.disabled = false;
+        sendBtn.innerText = '发送';
+        userInput.focus();
+      }
+    });
+  </script>
+</body>
+</html>
